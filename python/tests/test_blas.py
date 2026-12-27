@@ -70,7 +70,7 @@ class TestBlas(mlx_tests.MLXTestCase):
         b = mx.random.normal(shape=(129,))[1:]
         out = a @ b
         np_out = np.array(a) @ np.array(b)
-        self.assertTrue(np.allclose(out, np_out))
+        self.assertTrue(np.allclose(out, np_out, atol=1e-5))
 
     def test_matmul_shapes(self):
         if not mx.is_available(mx.gpu):

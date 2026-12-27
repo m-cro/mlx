@@ -334,7 +334,9 @@ class TestGatedDelta(mlx_tests.MLXTestCase):
                 B, Hk, Hv, T, Dk, Dv = dims
                 with self.subTest(B=B, Hk=Hk, Hv=Hv, T=T, Dk=Dk, Dv=Dv):
                     (out, hf), (out_ref, hf_ref) = runner(dims, reference=False)
-                    tol = 1e-4 if not mx.cuda.is_available() else 3e-2
+                    # The NAX chunk kernel uses TF32 for matrix products.
+                    loose = mx.cuda.is_available() or mx.metal.is_nax_available()
+                    tol = 3e-2 if loose else 1e-4
                     self.assertEqualArray(out_ref, out, atol=tol, rtol=tol)
                     self.assertEqualArray(hf_ref, hf, atol=tol, rtol=tol)
 

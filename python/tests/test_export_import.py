@@ -737,7 +737,7 @@ class TestExportImport(mlx_tests.MLXTestCase):
 
         header = "struct ScaleBias { float scale; float bias; };\n"
         source = """
-            auto* scratch = reinterpret_cast<threadgroup float*>(
+            threadgroup float* scratch = reinterpret_cast<threadgroup float*>(
                 threadgroup_memory);
             uint lid = thread_position_in_threadgroup.x;
             scratch[lid] = a[lid] * p->scale + p->bias;
