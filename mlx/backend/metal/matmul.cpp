@@ -777,6 +777,13 @@ void steel_gemm_splitk_axpby_nax(
   } else if (K <= 4096) {
     split_k_partition_size = 2048;
   }
+  if (devc == 'g' && K <= 1024) {
+    int cores = metal::gpu_core_count();
+    int tiles = ((N + bn - 1) / bn) * ((M + bm - 1) / bm);
+    if ((cores > 0 && tiles < cores) || split_k_partition_size < bk) {
+      split_k_partition_size = bk;
+    }
+  }
 
   // Determine how many partitions to split K into
   int split_k_partitions =
