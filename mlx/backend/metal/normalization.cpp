@@ -62,23 +62,25 @@ void RMSNorm::eval_gpu(
   const int simd_size = 32;
   const int n_reads = RMS_N_READS;
   const int looped_limit = RMS_LOOPED_LIMIT;
-  std::string op_name = "rms";
+  size_t threadgroup_size;
+  bool single_simdgroup = false;
+  if (axis_size <= looped_limit) {
+    size_t threadgroup_needed = (axis_size + n_reads - 1) / n_reads;
+    size_t simds_needed = (threadgroup_needed + simd_size - 1) / simd_size;
+    threadgroup_size = simd_size * simds_needed;
+    single_simdgroup = simds_needed == 1;
+  }
+  std::string op_name = single_simdgroup ? "rms_1sg" : "rms";
   if (axis_size > looped_limit) {
     op_name += "_looped";
   }
   op_name += type_to_name(out);
   {
     auto kernel = d.get_kernel(op_name);
-
-    size_t threadgroup_size;
-    if (axis_size <= looped_limit) {
-      size_t threadgroup_needed = (axis_size + n_reads - 1) / n_reads;
-      size_t simds_needed = (threadgroup_needed + simd_size - 1) / simd_size;
-      threadgroup_size = simd_size * simds_needed;
-      assert(threadgroup_size <= kernel->maxTotalThreadsPerThreadgroup());
-    } else {
+    if (axis_size > looped_limit) {
       threadgroup_size = kernel->maxTotalThreadsPerThreadgroup();
     }
+    assert(threadgroup_size <= kernel->maxTotalThreadsPerThreadgroup());
 
     uint32_t w_stride = (w.ndim() == 1) ? w.strides()[0] : 0;
     compute_encoder.set_compute_pipeline_state(kernel);
@@ -278,7 +280,15 @@ void LayerNorm::eval_gpu(
   int simd_size = 32;
   int n_reads = 8;
   int looped_limit = 6656;
-  std::string op_name = "layer_norm";
+  size_t threadgroup_size;
+  bool single_simdgroup = false;
+  if (axis_size <= looped_limit) {
+    size_t threadgroup_needed = (axis_size + n_reads - 1) / n_reads;
+    size_t simds_needed = (threadgroup_needed + simd_size - 1) / simd_size;
+    threadgroup_size = simd_size * simds_needed;
+    single_simdgroup = simds_needed == 1;
+  }
+  std::string op_name = single_simdgroup ? "layer_norm_1sg" : "layer_norm";
   if (axis_size > looped_limit) {
     op_name += "_looped";
     n_reads = 4;
@@ -287,11 +297,7 @@ void LayerNorm::eval_gpu(
   {
     auto kernel = d.get_kernel(op_name);
 
-    size_t threadgroup_size;
     if (axis_size <= looped_limit) {
-      size_t threadgroup_needed = (axis_size + n_reads - 1) / n_reads;
-      size_t simds_needed = (threadgroup_needed + simd_size - 1) / simd_size;
-      threadgroup_size = simd_size * simds_needed;
       if (threadgroup_size > kernel->maxTotalThreadsPerThreadgroup()) {
         std::ostringstream msg;
         msg << "[layer_norm] Threadgroup size " << threadgroup_size

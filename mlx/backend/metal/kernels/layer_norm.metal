@@ -122,6 +122,72 @@ template <typename T, int N_READS = 8>
   }
 }
 
+
+// One simdgroup fits the whole reduction in simd_sum.
+template <typename T, int N_READS = 8>
+[[kernel]] void layer_norm_single_row_1sg(
+    const device T* x,
+    const device T* w,
+    const device T* b,
+    device T* out,
+    constant float& eps,
+    constant uint& axis_size,
+    constant uint& w_stride,
+    constant uint& b_stride,
+    uint gid [[threadgroup_position_in_grid]],
+    uint lid [[thread_position_in_threadgroup]]) {
+  float thread_x[N_READS] = {0};
+
+  x += gid * size_t(axis_size) + lid * N_READS;
+  w += w_stride * lid * N_READS;
+  b += b_stride * lid * N_READS;
+  out += gid * size_t(axis_size) + lid * N_READS;
+
+  const bool safe = lid * N_READS + N_READS <= axis_size;
+  const int n = max(int(axis_size) - int(lid * N_READS), 0);
+  if (safe) {
+    for (int i = 0; i < N_READS; i++) {
+      thread_x[i] = x[i];
+    }
+  } else {
+    for (int i = 0; i < n; i++) {
+      thread_x[i] = x[i];
+    }
+  }
+
+  float mean = 0;
+  for (int i = 0; i < N_READS; i++) {
+    mean += thread_x[i];
+  }
+  mean = simd_sum(mean);
+  mean /= axis_size;
+
+  float normalizer = 0;
+  if (!safe) {
+    for (int i = n; i < N_READS; i++) {
+      thread_x[i] = mean;
+    }
+  }
+  for (int i = 0; i < N_READS; i++) {
+    thread_x[i] -= mean;
+    normalizer += thread_x[i] * thread_x[i];
+  }
+  normalizer = simd_sum(normalizer);
+  normalizer = metal::precise::rsqrt(normalizer / axis_size + eps);
+
+  if (safe) {
+    for (int i = 0; i < N_READS; i++) {
+      thread_x[i] *= normalizer;
+      out[i] = w[w_stride * i] * static_cast<T>(thread_x[i]) + b[b_stride * i];
+    }
+  } else {
+    for (int i = 0; i < n; i++) {
+      thread_x[i] *= normalizer;
+      out[i] = w[w_stride * i] * static_cast<T>(thread_x[i]) + b[b_stride * i];
+    }
+  }
+}
+
 template <typename T, int N_READS = 4>
 [[kernel]] void layer_norm_looped(
     const device T* x,
@@ -424,6 +490,7 @@ template <typename T, int N_READS = 4>
 // clang-format off
 #define instantiate_layer_norm(name, itype)                                       \
   instantiate_kernel("layer_norm" #name, layer_norm_single_row, itype)            \
+  instantiate_kernel("layer_norm_1sg" #name, layer_norm_single_row_1sg, itype)    \
   instantiate_kernel("vjp_layer_norm" #name, vjp_layer_norm_single_row, itype)    \
   instantiate_kernel("layer_norm_looped" #name, layer_norm_looped, itype)         \
   instantiate_kernel("vjp_layer_norm_looped" #name, vjp_layer_norm_looped, itype)
