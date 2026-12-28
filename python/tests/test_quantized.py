@@ -3955,6 +3955,21 @@ class TestQuantized(mlx_tests.MLXTestCase):
             check("fp8", 640, 131, mx.bfloat16)
             check("fp8", 384, 129, mx.bfloat16, gather=True)
 
+    @unittest.skipIf(mx.cuda.is_available(), "fp8 block quantization NYI on CUDA")
+    def test_fp8_qmv_nax_fallback(self):
+        if mx.default_device() != mx.gpu:
+            self.skipTest("Metal GPU required")
+
+        M, N, K = 6, 1024, 1024
+        x = mx.random.normal((M, K)).astype(mx.float16)
+        w = mx.random.normal((N, K))
+        wq, scales, w_hat = fp8_block_quantize(w)
+
+        y = mx.quantized_matmul(x, wq, scales, transpose=True, mode="fp8")
+        with mx.stream(mx.cpu):
+            ref = x.astype(w_hat.dtype) @ w_hat.T
+        self.assertLess((y.astype(w_hat.dtype) - ref).abs().max(), 5e-3)
+
 
 if __name__ == "__main__":
     mlx_tests.MLXTestRunner()
